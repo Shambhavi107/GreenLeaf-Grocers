@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Create an account · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<section class="auth-layout auth-layout-register">
+  <div class="auth-story">
+    <span class="auth-overline"><span></span> A BETTER WAY TO RUN YOUR STORE</span>
+    <h1>Your store,<br><em>in good hands.</em></h1>
+    <p>Create your cashier account to start billing and keep every sale connected to available stock.</p>
+    <div class="auth-story-footer">
+      <span class="story-spark">✳</span>
+      <span>Every new account starts with secure<br>cashier access.</span>
+    </div>
+    <div class="auth-orbit orbit-one"></div>
+    <div class="auth-orbit orbit-two"></div>
+  </div>
+  <div class="auth-panel">
+    <div class="eyebrow">GET STARTED</div>
+    <h2>Create your account</h2>
+    <p class="auth-subtitle">A few details and you’ll be ready to sign in.</p>
+    <form method="post" class="auth-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="mb-3">
+        <label class="form-label" for="full_name">Full Name</label>
+        <input class="form-control" id="full_name" name="full_name" value="{{ form.get('full_name', '') }}" autocomplete="name" maxlength="120" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="username">Username</label>
+        <input class="form-control" id="username" name="username" value="{{ form.get('username', '') }}" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" required>
+        <div class="form-text">3–32 letters, numbers, dots, underscores or hyphens.</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="email">Email</label>
+        <input class="form-control" id="email" name="email" type="email" value="{{ form.get('email', '') }}" autocomplete="email" maxlength="254" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+        <div class="form-text">Use 8–128 characters, including at least one letter and one number.</div>
+      </div>
+      <div class="mb-4">
+        <label class="form-label" for="confirm_password">Confirm Password</label>
+        <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+      </div>
+      <button class="btn btn-primary btn-lg w-100" type="submit">Create cashier account <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="auth-switch">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+    <p class="auth-privacy-note">Self-registration always creates a cashier account.</p>
+  </div>
+</section>
+{% endblock %}

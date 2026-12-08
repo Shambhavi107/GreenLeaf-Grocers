@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Bill #{{ sale['sale_id'] }} · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start gap-3 mb-4 no-print">
+  <div><div class="eyebrow">Sale complete</div><h1 class="page-title mb-1">Bill #{{ sale['sale_id'] }}</h1><p class="text-secondary mb-0">Stock was updated and this bill is saved.</p></div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="{{ url_for('billing.download_pdf', sale_id=sale['sale_id']) }}">Download PDF</a>
+    <button class="btn btn-outline-primary" type="button" onclick="window.print()">Print</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('billing.new_bill') }}">New bill</a>
+  </div>
+</div>
+<section class="card app-card p-4 p-md-5 mx-auto" style="max-width: 760px">
+  <div class="d-flex justify-content-between flex-wrap gap-2 border-bottom pb-3 mb-3">
+    <div><h2 class="h4 fw-bold mb-1">GreenLeaf Grocers</h2><div class="text-secondary">Inventory &amp; Sales</div></div>
+    <div class="text-end"><div class="fw-semibold">Bill #{{ sale['sale_id'] }}</div><div class="text-secondary">{{ sale['sale_date'] }} {{ sale['sale_time'] }}</div><div class="text-secondary">Cashier: {{ sale['username'] }}</div></div>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle"><thead><tr><th>Product</th><th class="text-end">Qty</th><th class="text-end">Price</th><th class="text-end">Amount</th></tr></thead>
+      <tbody>{% for item in items %}<tr><td>{{ item['name'] }}</td><td class="text-end">{{ item['quantity'] }}</td><td class="text-end">{{ item['price']|inr }}</td><td class="text-end">{{ (item['price'] * item['quantity'])|inr }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><th colspan="3" class="text-end">Subtotal</th><td class="text-end">{{ subtotal|inr }}</td></tr><tr><th colspan="3" class="text-end">Discount</th><td class="text-end">−{{ sale['discount_amount']|inr }}</td></tr><tr class="fs-5"><th colspan="3" class="text-end">Total payable</th><th class="text-end">{{ sale['total_amount']|inr }}</th></tr></tfoot>
+    </table>
+  </div>
+  <p class="text-center text-secondary mt-4 mb-0">Thank you for shopping with us.</p>
+</section>
+{% endblock %}

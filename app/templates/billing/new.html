@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Create bill · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+  <div><div class="eyebrow">Point of sale</div><h1 class="page-title mb-1">Create a bill</h1><p class="text-secondary mb-0">Choose products and quantities. Stock updates when the bill is saved.</p></div>
+  <div class="small text-secondary">Signed in as {{ g.user['username'] }}</div>
+</div>
+{% if products %}
+<form class="card app-card p-3 p-md-4" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="d-flex justify-content-between align-items-center mb-3"><h2 class="h5 mb-0">Bill items</h2><button class="btn btn-sm btn-outline-primary" id="add-item" type="button">Add another product</button></div>
+  <div id="bill-items" class="vstack gap-2">
+    <div class="row g-2 align-items-end bill-item">
+      <div class="col-md-8">
+        <label class="form-label">Product</label>
+        <select class="form-select" name="product_id" required>
+          <option value="">Choose a product</option>
+          {% for product in products %}<option value="{{ product['product_id'] }}">{{ product['name'] }} · {{ product['category'] }} · {{ product['unit_price']|inr }} · {{ product['stock_qty'] }} in stock</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-8 col-md-2"><label class="form-label">Quantity</label><input class="form-control" name="quantity" type="number" min="1" step="1" value="1" required></div>
+      <div class="col-4 col-md-2 d-grid"><button class="btn btn-outline-danger remove-item" type="button" aria-label="Remove item">Remove</button></div>
+    </div>
+  </div>
+  <hr class="my-4">
+  <div class="row g-3">
+    <div class="col-md-5"><label class="form-label" for="discount_percent">Bill discount (%)</label><input class="form-control" id="discount_percent" name="discount_percent" type="number" min="0" max="100" step="any" value="{{ request.form.get('discount_percent', '0') }}" required><div class="form-text">Enter a percentage from 0 to 100. Tax is not applied.</div></div>
+  </div>
+  <div class="mt-4"><button class="btn btn-primary btn-lg" type="submit">Complete bill</button></div>
+</form>
+<template id="bill-item-template">
+  <div class="row g-2 align-items-end bill-item">
+    <div class="col-md-8"><label class="form-label">Product</label><select class="form-select" name="product_id" required><option value="">Choose a product</option>{% for product in products %}<option value="{{ product['product_id'] }}">{{ product['name'] }} · {{ product['category'] }} · {{ product['unit_price']|inr }} · {{ product['stock_qty'] }} in stock</option>{% endfor %}</select></div>
+    <div class="col-8 col-md-2"><label class="form-label">Quantity</label><input class="form-control" name="quantity" type="number" min="1" step="1" value="1" required></div>
+    <div class="col-4 col-md-2 d-grid"><button class="btn btn-outline-danger remove-item" type="button">Remove</button></div>
+  </div>
+</template>
+{% else %}
+<div class="card app-card p-4"><h2 class="h5">No products available to bill</h2><p class="text-secondary mb-0">There are no active products with stock on hand. Ask an admin to update inventory.</p></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/billing.js') }}"></script>{% endblock %}

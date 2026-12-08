@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Import products · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<div class="mb-4"><div class="eyebrow">Inventory</div><h1 class="page-title mb-1">Import products</h1><p class="text-secondary mb-0">Upload a UTF-8 CSV file. Invalid rows are skipped and reported.</p></div>
+<section class="card app-card p-3 p-md-4">
+  <p>Required column names:</p><code class="d-block text-break mb-4">{{ csv_columns|join(',') }}</code>
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="file">CSV file</label>
+    <input class="form-control mb-3" id="file" name="file" type="file" accept=".csv,text/csv" required>
+    <button class="btn btn-primary" type="submit">Import products</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('products.list_products') }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

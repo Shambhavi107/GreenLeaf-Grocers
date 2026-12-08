@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Access denied · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<section class="text-center py-5">
+  <div class="eyebrow">Access restricted</div>
+  <h1 class="display-6 fw-bold mt-2">This page is for admins</h1>
+  <p class="text-secondary">Your cashier account can access billing only.</p>
+  <a class="btn btn-primary" href="{{ url_for('billing.new_bill') }}">Go to billing</a>
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Reports · GreenLeaf Grocers{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+  <div><div class="eyebrow">Analytics</div><h1 class="page-title mb-1">Sales &amp; inventory reports</h1><p class="text-secondary mb-0">Use the date range to explore sales trends and product movement.</p></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('reports.export_csv', start=start_date, end=end_date) }}">Export sales CSV</a>
+</div>
+<form class="card app-card p-3 mb-4" method="get">
+  <div class="row g-2 align-items-end">
+    <div class="col-sm-5 col-md-4"><label class="form-label" for="start">From</label><input class="form-control" id="start" name="start" type="date" value="{{ start_date }}" required></div>
+    <div class="col-sm-5 col-md-4"><label class="form-label" for="end">To</label><input class="form-control" id="end" name="end" type="date" value="{{ end_date }}" required></div>
+    <input type="hidden" name="metric" value="{{ metric }}">
+    <div class="col-sm-2 col-md-4 d-grid"><button class="btn btn-primary" type="submit">Update reports</button></div>
+  </div>
+</form>
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3"><div class="card app-card metric-card"><span class="metric-label">Total revenue</span><strong>{{ report.total_revenue|inr }}</strong><span class="small text-secondary">Selected period</span></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card app-card metric-card"><span class="metric-label">Average bill value</span><strong>{{ report.average_bill|inr }}</strong><span class="small text-secondary">Revenue / bills</span></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card app-card metric-card"><span class="metric-label">Low-stock items</span><strong>{{ report.low_stock_count }}</strong><span class="small text-secondary">Below reorder level</span></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card app-card metric-card"><span class="metric-label">Top category share</span><strong>{{ "%.1f"|format(report.top_category_share) }}%</strong><span class="small text-secondary">Selected period</span></div></div>
+</div>
+<section class="card app-card p-3 p-lg-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <div><h2 class="h5 mb-1">Sales trend</h2><p class="small text-secondary mb-0">Switch between total revenue and units sold per day.</p></div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Chart metric">
+      <a class="btn {% if metric == 'revenue' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ url_for('reports.index', start=start_date, end=end_date, metric='revenue') }}">Revenue</a>
+      <a class="btn {% if metric == 'quantity' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ url_for('reports.index', start=start_date, end=end_date, metric='quantity') }}">Quantity</a>
+    </div>
+  </div>
+  <img class="img-fluid report-chart" src="data:image/svg+xml;base64,{{ chart }}" alt="{{ 'Units sold' if metric == 'quantity' else 'Revenue' }} chart">
+</section>
+<div class="row g-4 mb-4">
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Daily sales</h2><p class="small text-secondary">Revenue and number of bills per day.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Date</th><th class="text-end">Revenue</th><th class="text-end">Bills</th></tr></thead><tbody>{% for row in report.daily.to_dict('records') %}<tr><td>{{ row.sale_date }}</td><td class="text-end">{{ row.revenue|inr }}</td><td class="text-end">{{ row.bills }}</td></tr>{% else %}<tr><td colspan="3" class="text-secondary">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></section></div>
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Monthly sales</h2><p class="small text-secondary">Revenue and bills grouped by month.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Month</th><th class="text-end">Revenue</th><th class="text-end">Bills</th></tr></thead><tbody>{% for row in report.monthly.to_dict('records') %}<tr><td>{{ row.month }}</td><td class="text-end">{{ row.revenue|inr }}</td><td class="text-end">{{ row.bills }}</td></tr>{% else %}<tr><td colspan="3" class="text-secondary">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></section></div>
+</div>
+<div class="row g-4 mb-4">
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Top products</h2><p class="small text-secondary">Best sellers by quantity in this period.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Product</th><th class="text-end">Units</th><th class="text-end">Revenue</th></tr></thead><tbody>{% for row in report.products.to_dict('records') %}<tr><td>{{ row.name }}</td><td class="text-end">{{ row.quantity }}</td><td class="text-end">{{ row.revenue|inr }}</td></tr>{% else %}<tr><td colspan="3" class="text-secondary">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></section></div>
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Category sales share</h2><p class="small text-secondary">Share of revenue by category for the selected period.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Category</th><th class="text-end">Revenue</th><th class="text-end">Share</th></tr></thead><tbody>{% for row in report.categories.to_dict('records') %}<tr><td>{{ row.category }}</td><td class="text-end">{{ row.revenue|inr }}</td><td class="text-end">{{ "%.1f"|format(row.share) }}%</td></tr>{% else %}<tr><td colspan="3" class="text-secondary">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></section></div>
+</div>
+<div class="row g-4 mb-4">
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Low-stock report</h2><p class="small text-secondary">Active products below their reorder level.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Product</th><th>Category</th><th class="text-end">Stock</th><th class="text-end">Reorder</th></tr></thead><tbody>{% for product in report.low_stock %}<tr><td>{{ product['name'] }}</td><td>{{ product['category'] }}</td><td class="text-end text-danger">{{ product['stock_qty'] }}</td><td class="text-end">{{ product['reorder_level'] }}</td></tr>{% else %}<tr><td colspan="4" class="text-secondary">No products currently need reordering.</td></tr>{% endfor %}</tbody></table></div></section></div>
+  <div class="col-xl-6"><section class="card app-card p-3 h-100"><h2 class="h5">Expiry report</h2><p class="small text-secondary">Active products expiring within the next 15 days.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Product</th><th>Category</th><th>Expiry</th><th class="text-end">Stock</th></tr></thead><tbody>{% for product in report.expiring %}<tr><td>{{ product['name'] }}</td><td>{{ product['category'] }}</td><td>{{ product['expiry_date'] }}</td><td class="text-end">{{ product['stock_qty'] }}</td></tr>{% else %}<tr><td colspan="4" class="text-secondary">No products expire in the next 15 days.</td></tr>{% endfor %}</tbody></table></div></section></div>
+</div>
+<section class="card app-card p-3 mb-4"><h2 class="h5">Slow-moving products</h2><p class="small text-secondary">The 10 active products with the fewest units sold during the 30 days ending {{ end_date }}. This ranks products without inventing a “low sales” cutoff.</p><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Product</th><th>Category</th><th class="text-end">Units sold (30 days)</th><th class="text-end">Stock on hand</th></tr></thead><tbody>{% for product in report.slow_movers %}<tr><td>{{ product.name }}</td><td>{{ product.category }}</td><td class="text-end">{{ product.quantity_30_days }}</td><td class="text-end">{{ product.stock_qty }}</td></tr>{% else %}<tr><td colspan="4" class="text-secondary">No active products.</td></tr>{% endfor %}</tbody></table></div></section>
+<div class="alert alert-info mb-0"><strong>Stock turnover:</strong> deferred until its formula and reporting period are approved. Other KPIs are available now.</div>
+{% endblock %}
