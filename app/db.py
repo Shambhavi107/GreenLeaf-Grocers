@@ -35,6 +35,14 @@ def init_db():
         )
     if "email" not in user_columns:
         db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+    if "is_active" not in user_columns:
+        db.execute(
+            "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL "
+            "DEFAULT 1 CHECK (is_active IN (0, 1))"
+        )
+
+    db.execute("DROP TRIGGER IF EXISTS limit_admin_accounts_on_insert")
+    db.execute("DROP TRIGGER IF EXISTS limit_admin_accounts_on_promotion")
 
     db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase "

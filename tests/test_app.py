@@ -4,8 +4,11 @@ import os
 import random
 import re
 import sqlite3
+import threading
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +17,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import create_app
 from app.db import get_db, init_db
+from app.services.accounts import create_account, delete_account
 from app.services.reports import build_report_data, create_chart
 from scripts.seed_data import create_sample_data
 
@@ -78,30 +82,44 @@ class GreenLeafAppTests(unittest.TestCase):
             )
         return sale_id
 
-    def csrf_token(self):
-        with self.client.session_transaction() as session:
+    def csrf_token(self, client=None):
+        client = client or self.client
+        with client.session_transaction() as session:
             token = session.get("_csrf_token")
         if token is None:
-            page = self.client.get("/login")
+            page = client.get("/login")
             token = re.search(
                 rb'<meta name="csrf-token" content="([^"]+)"', page.data
             ).group(1).decode()
         return token
 
-    def post_with_csrf(self, path, data=None, **kwargs):
+    def post_with_csrf(self, path, data=None, client=None, **kwargs):
+        client = client or self.client
         form_data = dict(data or {})
-        form_data.setdefault("csrf_token", self.csrf_token())
-        return self.client.post(path, data=form_data, **kwargs)
+        form_data.setdefault("csrf_token", self.csrf_token(client))
+        return client.post(path, data=form_data, **kwargs)
 
-    def login(self, username="admin", password="admin-pass"):
+    def login(self, username="admin", password="admin-pass", client=None):
         return self.post_with_csrf(
             "/login",
             data={"username": username, "password": password},
+            client=client,
             follow_redirects=True,
         )
 
-    def register(self, **overrides):
-        registration_page = self.client.get("/register")
+    def add_admin_account(self, username):
+        form = {
+            "full_name": username.title(),
+            "username": username,
+            "email": f"{username}@example.com",
+            "password": "AdminPass123",
+            "confirm_password": "AdminPass123",
+        }
+        with self.app.app_context():
+            return create_account(get_db(), form, "admin")
+
+    def register(self, path="/register", **overrides):
+        registration_page = self.client.get(path)
         token = re.search(
             rb'name="csrf_token" value="([^"]+)"', registration_page.data
         ).group(1).decode()
@@ -115,12 +133,18 @@ class GreenLeafAppTests(unittest.TestCase):
             "csrf_token": token,
         }
         data.update(overrides)
-        return self.client.post("/register", data=data, follow_redirects=True)
+        return self.client.post(path, data=data, follow_redirects=True)
 
     def test_login_page_is_available(self):
         response = self.client.get("/login")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Welcome back", response.data)
+        self.assertIn(b"<strong>Admin</strong>", response.data)
+        self.assertIn(b"<strong>Cashier</strong>", response.data)
+        self.assertIn(b'class="role-selection"', response.data)
+        self.assertIn(b"<svg viewBox=", response.data)
+        self.assertIn(b'href="/register/admin"', response.data)
+        self.assertIn(b'href="/register"', response.data)
 
     def test_registration_creates_cashier_even_if_admin_role_is_submitted(self):
         response = self.register()
@@ -135,6 +159,61 @@ class GreenLeafAppTests(unittest.TestCase):
             self.assertEqual(account["role"], "cashier")
             self.assertTrue(
                 check_password_hash(account["password_hash"], "SecurePass123")
+            )
+
+    def test_public_cashier_registration_is_not_limited(self):
+        for index in range(3):
+            response = self.register(
+                full_name=f"Cashier {index}",
+                username=f"cashier-{index}",
+                email=f"cashier-{index}@example.com",
+            )
+            self.assertIn(b"Account created. You can now sign in.", response.data)
+
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute(
+                    "SELECT COUNT(*) FROM users WHERE role = 'cashier'"
+                ).fetchone()[0],
+                4,
+            )
+
+    def test_public_admin_registration_creates_an_admin_account(self):
+        response = self.register(
+            path="/register/admin",
+            full_name="New Admin",
+            username="new-admin",
+            email="new-admin@example.com",
+        )
+        self.assertIn(b"Admin account created. You can now sign in.", response.data)
+        with self.app.app_context():
+            account = get_db().execute(
+                "SELECT full_name, username, email, password_hash, role "
+                "FROM users WHERE username = 'new-admin'"
+            ).fetchone()
+            self.assertEqual(account["full_name"], "New Admin")
+            self.assertEqual(account["email"], "new-admin@example.com")
+            self.assertEqual(account["role"], "admin")
+            self.assertTrue(
+                check_password_hash(account["password_hash"], "SecurePass123")
+            )
+
+    def test_public_admin_registration_is_unlimited(self):
+        for index in range(3):
+            response = self.register(
+                path="/register/admin",
+                full_name=f"New Admin {index}",
+                username=f"new-admin-{index}",
+                email=f"new-admin-{index}@example.com",
+            )
+            self.assertIn(b"Admin account created", response.data)
+
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute(
+                    "SELECT COUNT(*) FROM users WHERE role = 'admin'"
+                ).fetchone()[0],
+                4,
             )
 
     def test_registration_rejects_duplicate_username_case_insensitively(self):
@@ -216,6 +295,7 @@ class GreenLeafAppTests(unittest.TestCase):
             ("/logout", {}),
             ("/team/create", {}),
             (f"/team/{self.cashier_id}/promote", {}),
+            (f"/team/{self.cashier_id}/delete", {}),
         )
         for path, data in routes:
             for token in (None, "invalid-token"):
@@ -292,6 +372,24 @@ class GreenLeafAppTests(unittest.TestCase):
                 "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
                 ("legacy-admin", generate_password_hash("legacy-pass"), "admin"),
             )
+            connection.executescript(
+                """
+                CREATE TRIGGER limit_admin_accounts_on_insert
+                BEFORE INSERT ON users
+                WHEN NEW.role = 'admin'
+                    AND (SELECT COUNT(*) FROM users WHERE role = 'admin') >= 2
+                BEGIN
+                    SELECT RAISE(ABORT, 'Admin account limit reached');
+                END;
+                CREATE TRIGGER limit_admin_accounts_on_promotion
+                BEFORE UPDATE OF role ON users
+                WHEN OLD.role <> 'admin' AND NEW.role = 'admin'
+                    AND (SELECT COUNT(*) FROM users WHERE role = 'admin') >= 2
+                BEGIN
+                    SELECT RAISE(ABORT, 'Admin account limit reached');
+                END;
+                """
+            )
             connection.commit()
             connection.close()
 
@@ -305,12 +403,30 @@ class GreenLeafAppTests(unittest.TestCase):
             with app.app_context():
                 init_db()
                 account = get_db().execute(
-                    "SELECT username, role, full_name, email FROM users"
+                    "SELECT username, role, full_name, email, is_active FROM users"
                 ).fetchone()
                 self.assertEqual(account["username"], "legacy-admin")
                 self.assertEqual(account["role"], "admin")
                 self.assertEqual(account["full_name"], "")
                 self.assertIsNone(account["email"])
+                self.assertEqual(account["is_active"], 1)
+                self.assertIsNone(
+                    get_db().execute(
+                        """
+                        SELECT name FROM sqlite_master
+                        WHERE type = 'trigger'
+                            AND name LIKE 'limit_admin_accounts_%'
+                        """
+                    ).fetchone()
+                )
+                self.assertIsNotNone(
+                    get_db().execute(
+                        """
+                        SELECT name FROM sqlite_master
+                        WHERE type = 'table' AND name = 'user_sessions'
+                        """
+                    ).fetchone()
+                )
 
     def test_cli_cannot_create_an_additional_admin(self):
         result = self.app.test_cli_runner().invoke(
@@ -322,28 +438,179 @@ class GreenLeafAppTests(unittest.TestCase):
     def test_cashier_cannot_manage_team_accounts(self):
         self.login("cashier", "cashier-pass")
         self.assertEqual(self.client.get("/team/").status_code, 403)
+        deletion = self.post_with_csrf(
+            f"/team/{self.admin_id}/delete",
+            follow_redirects=True,
+        )
+        self.assertEqual(deletion.status_code, 403)
 
-    def test_admin_can_create_and_promote_admin_accounts(self):
+    def test_admin_can_delete_accounts_without_sales_history(self):
+        admin_to_delete = self.add_admin_account("admin-to-delete")
+        admin_to_delete_client = self.app.test_client()
+        self.login(
+            "admin-to-delete",
+            "AdminPass123",
+            client=admin_to_delete_client,
+        )
+        self.login()
+
+        for user_id in (admin_to_delete, self.cashier_id):
+            with self.subTest(user_id=user_id):
+                response = self.post_with_csrf(
+                    f"/team/{user_id}/delete",
+                    follow_redirects=True,
+                )
+                self.assertIn(b"Account deleted.", response.data)
+
+        with self.app.app_context():
+            remaining = get_db().execute(
+                "SELECT user_id FROM users WHERE user_id IN (?, ?)",
+                (admin_to_delete, self.cashier_id),
+            ).fetchall()
+            self.assertEqual(remaining, [])
+        self.assertEqual(admin_to_delete_client.get("/").status_code, 302)
+
+    def test_team_page_confirms_deletion_and_omits_delete_for_current_account(self):
+        self.login()
+        page = self.client.get("/team/")
+        self.assertIn(b"Current account", page.data)
+        self.assertNotIn(
+            f"/team/{self.admin_id}/delete".encode(),
+            page.data,
+        )
+        self.assertIn(
+            f"/team/{self.cashier_id}/delete".encode(),
+            page.data,
+        )
+        self.assertIn(b"confirm('Delete this account?", page.data)
+
+    def test_admin_cannot_delete_the_current_account(self):
+        self.login()
+        response = self.post_with_csrf(
+            f"/team/{self.admin_id}/delete",
+            follow_redirects=True,
+        )
+        self.assertIn(b"cannot delete the account you are currently using", response.data)
+        with self.app.app_context():
+            account = get_db().execute(
+                "SELECT is_active FROM users WHERE user_id = ?",
+                (self.admin_id,),
+            ).fetchone()
+            self.assertEqual(account["is_active"], 1)
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+    def test_last_active_admin_is_protected(self):
+        with self.app.app_context():
+            with self.assertRaisesRegex(
+                ValueError, "last active admin account cannot be deleted"
+            ):
+                delete_account(get_db(), self.admin_id, self.cashier_id)
+            self.assertEqual(
+                get_db().execute(
+                    "SELECT COUNT(*) FROM users "
+                    "WHERE role = 'admin' AND is_active = 1"
+                ).fetchone()[0],
+                1,
+            )
+
+    def test_deleting_account_with_sales_preserves_history_and_revokes_sessions(self):
+        sale_date = date.today().isoformat()
+        with self.app.app_context():
+            db = get_db()
+            sale_id = db.execute(
+                """
+                INSERT INTO sales
+                    (sale_date, sale_time, user_id, discount_amount, total_amount)
+                VALUES (?, '12:00:00', ?, '0.00', '10.00')
+                """,
+                (sale_date, self.cashier_id),
+            ).lastrowid
+            db.execute(
+                """
+                INSERT INTO sale_items (sale_id, product_id, quantity, price)
+                VALUES (?, ?, 1, '10.00')
+                """,
+                (sale_id, self.product_id),
+            )
+            db.commit()
+
+        cashier_client = self.app.test_client()
+        self.login("cashier", "cashier-pass", client=cashier_client)
+        self.login()
+        response = self.post_with_csrf(
+            f"/team/{self.cashier_id}/delete",
+            follow_redirects=True,
+        )
+        self.assertIn(
+            b"Account deactivated. Historical sales and reports are preserved.",
+            response.data,
+        )
+
+        with self.app.app_context():
+            db = get_db()
+            account = db.execute(
+                "SELECT username, is_active FROM users WHERE user_id = ?",
+                (self.cashier_id,),
+            ).fetchone()
+            self.assertEqual(account["username"], "cashier")
+            self.assertEqual(account["is_active"], 0)
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM user_sessions WHERE user_id = ?",
+                    (self.cashier_id,),
+                ).fetchone()[0],
+                0,
+            )
+            sale = db.execute(
+                "SELECT user_id, total_amount FROM sales WHERE sale_id = ?",
+                (sale_id,),
+            ).fetchone()
+            self.assertEqual(sale["user_id"], self.cashier_id)
+            self.assertEqual(float(sale["total_amount"]), 10.0)
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM sale_items WHERE sale_id = ?",
+                    (sale_id,),
+                ).fetchone()[0],
+                1,
+            )
+            report = build_report_data(db, sale_date, sale_date)
+            self.assertEqual(list(report["sales"]["username"]), ["cashier"])
+
+        revoked = cashier_client.get("/billing/")
+        self.assertEqual(revoked.status_code, 302)
+        self.assertIn("/login", revoked.location)
+        blocked_login = self.login(
+            "cashier",
+            "cashier-pass",
+            client=cashier_client,
+        )
+        self.assertIn(b"not recognized", blocked_login.data)
+
+    def test_admin_can_create_unlimited_accounts_and_promote_cashiers(self):
         self.login()
         page = self.client.get("/team/")
         self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Delete", page.data)
         token = re.search(
             rb'name="csrf_token" value="([^"]+)"', page.data
         ).group(1).decode()
-        created = self.client.post(
-            "/team/create",
-            data={
-                "full_name": "New Manager",
-                "username": "manager",
-                "email": "manager@example.com",
-                "password": "ManagerPass123",
-                "confirm_password": "ManagerPass123",
-                "role": "admin",
-                "csrf_token": token,
-            },
-            follow_redirects=True,
-        )
-        self.assertIn(b"Admin account created", created.data)
+        for index in range(3):
+            created = self.client.post(
+                "/team/create",
+                data={
+                    "full_name": f"New Manager {index}",
+                    "username": f"manager-{index}",
+                    "email": f"manager-{index}@example.com",
+                    "password": "ManagerPass123",
+                    "confirm_password": "ManagerPass123",
+                    "role": "admin",
+                    "csrf_token": token,
+                },
+                follow_redirects=True,
+            )
+            self.assertIn(b"Admin account created", created.data)
+
         promoted = self.client.post(
             f"/team/{self.cashier_id}/promote",
             data={"csrf_token": token},
@@ -352,9 +619,100 @@ class GreenLeafAppTests(unittest.TestCase):
         self.assertIn(b"Account promoted to admin", promoted.data)
         with self.app.app_context():
             roles = get_db().execute(
-                "SELECT username, role FROM users WHERE username IN ('manager', 'cashier')"
+                "SELECT username, role FROM users "
+                "WHERE username LIKE 'manager-%' OR username = 'cashier'"
             ).fetchall()
-            self.assertEqual({row["role"] for row in roles}, {"admin"})
+            self.assertEqual(len(roles), 4)
+            self.assertTrue(all(row["role"] == "admin" for row in roles))
+
+    def test_promoting_active_cashier_cannot_exceed_admin_session_limit(self):
+        self.add_admin_account("admin-two")
+        admin_two_client = self.app.test_client()
+        cashier_client = self.app.test_client()
+        self.login("admin-two", "AdminPass123", client=admin_two_client)
+        self.login("cashier", "cashier-pass", client=cashier_client)
+        self.login()
+
+        response = self.post_with_csrf(
+            f"/team/{self.cashier_id}/promote",
+            follow_redirects=True,
+        )
+        self.assertIn(
+            b"would exceed the two active Admin-session limit",
+            response.data,
+        )
+        with self.app.app_context():
+            db = get_db()
+            role = db.execute(
+                "SELECT role FROM users WHERE user_id = ?",
+                (self.cashier_id,),
+            ).fetchone()["role"]
+            self.assertEqual(role, "cashier")
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM user_sessions WHERE user_id = ?",
+                    (self.cashier_id,),
+                ).fetchone()[0],
+                1,
+            )
+
+    def test_promoting_cashier_with_multiple_sessions_cannot_exceed_admin_limit(self):
+        self.login()
+        cashier_clients = [self.app.test_client() for _ in range(2)]
+        for cashier_client in cashier_clients:
+            self.login("cashier", "cashier-pass", client=cashier_client)
+
+        response = self.post_with_csrf(
+            f"/team/{self.cashier_id}/promote",
+            follow_redirects=True,
+        )
+        self.assertIn(
+            b"would exceed the two active Admin-session limit",
+            response.data,
+        )
+        with self.app.app_context():
+            db = get_db()
+            role = db.execute(
+                "SELECT role FROM users WHERE user_id = ?",
+                (self.cashier_id,),
+            ).fetchone()["role"]
+            self.assertEqual(role, "cashier")
+            active_admin_sessions = db.execute(
+                """
+                SELECT COUNT(*)
+                FROM user_sessions AS login_session
+                JOIN users ON users.user_id = login_session.user_id
+                WHERE users.role = 'admin' AND users.is_active = 1
+                    AND login_session.expires_at > ?
+                """,
+                (int(time.time()),),
+            ).fetchone()[0]
+            self.assertEqual(active_admin_sessions, 1)
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM user_sessions WHERE user_id = ?",
+                    (self.cashier_id,),
+                ).fetchone()[0],
+                2,
+            )
+
+    def test_admin_can_promote_cashier(self):
+        self.login()
+        token = self.csrf_token()
+        promoted = self.client.post(
+            f"/team/{self.cashier_id}/promote",
+            data={"csrf_token": token},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Account promoted to admin", promoted.data)
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute(
+                    "SELECT role FROM users WHERE user_id = ?",
+                    (self.cashier_id,),
+                ).fetchone()["role"],
+                "admin",
+            )
 
     def test_login_rejects_invalid_password(self):
         response = self.post_with_csrf(
@@ -371,6 +729,126 @@ class GreenLeafAppTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             self.assertEqual(session["user_id"], self.admin_id)
 
+    def test_third_admin_login_is_blocked_when_two_sessions_are_active(self):
+        self.add_admin_account("admin-two")
+        self.add_admin_account("admin-three")
+        clients = [self.app.test_client() for _ in range(3)]
+
+        self.assertEqual(self.login(client=clients[0]).status_code, 200)
+        self.assertEqual(
+            self.login("admin-two", "AdminPass123", client=clients[1]).status_code,
+            200,
+        )
+        blocked = self.login("admin-three", "AdminPass123", client=clients[2])
+        self.assertIn(b"Two Admins are already logged in", blocked.data)
+        with clients[2].session_transaction() as session:
+            self.assertNotIn("user_id", session)
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0],
+                2,
+            )
+
+    def test_admin_logout_releases_slot_for_another_admin(self):
+        self.add_admin_account("admin-two")
+        self.add_admin_account("admin-three")
+        clients = [self.app.test_client() for _ in range(3)]
+        self.login(client=clients[0])
+        self.login("admin-two", "AdminPass123", client=clients[1])
+        blocked = self.login("admin-three", "AdminPass123", client=clients[2])
+        self.assertIn(b"Two Admins are already logged in", blocked.data)
+
+        logged_out = self.post_with_csrf(
+            "/logout",
+            client=clients[0],
+            follow_redirects=True,
+        )
+        self.assertIn(b"You have been logged out", logged_out.data)
+        admitted = self.login("admin-three", "AdminPass123", client=clients[2])
+        self.assertIn(b"Store overview", admitted.data)
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0],
+                2,
+            )
+
+    def test_expired_admin_session_is_cleaned_and_does_not_block_login(self):
+        self.add_admin_account("admin-two")
+        self.add_admin_account("admin-three")
+        clients = [self.app.test_client() for _ in range(3)]
+        self.login(client=clients[0])
+        self.login("admin-two", "AdminPass123", client=clients[1])
+        with clients[1].session_transaction() as session:
+            expired_session_id = session["login_session_id"]
+        with self.app.app_context():
+            get_db().execute(
+                "UPDATE user_sessions SET expires_at = ? WHERE session_id = ?",
+                (int(time.time()) - 1, expired_session_id),
+            )
+            get_db().commit()
+
+        admitted = self.login("admin-three", "AdminPass123", client=clients[2])
+        self.assertIn(b"Store overview", admitted.data)
+        stale = clients[1].get("/")
+        self.assertEqual(stale.status_code, 302)
+        with clients[1].session_transaction() as session:
+            self.assertNotIn("user_id", session)
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0],
+                2,
+            )
+
+    def test_simultaneous_admin_login_reservations_are_atomic(self):
+        self.add_admin_account("admin-two")
+        self.add_admin_account("admin-three")
+        clients = [self.app.test_client() for _ in range(3)]
+        usernames = ("admin", "admin-two", "admin-three")
+        passwords = ("admin-pass", "AdminPass123", "AdminPass123")
+        tokens = []
+        for client in clients:
+            page = client.get("/login")
+            tokens.append(
+                re.search(
+                    rb'<meta name="csrf-token" content="([^"]+)"',
+                    page.data,
+                ).group(1).decode()
+            )
+
+        barrier = threading.Barrier(3)
+
+        def attempt_login(index):
+            barrier.wait(timeout=5)
+            return clients[index].post(
+                "/login",
+                data={
+                    "username": usernames[index],
+                    "password": passwords[index],
+                    "csrf_token": tokens[index],
+                },
+            )
+
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            responses = list(executor.map(attempt_login, range(3)))
+
+        self.assertEqual(sum(response.status_code == 302 for response in responses), 2)
+        self.assertEqual(
+            sum(b"Two Admins are already logged in" in response.data for response in responses),
+            1,
+        )
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0],
+                2,
+            )
+
+    def test_admin_can_access_admin_dashboard_and_all_workspaces(self):
+        self.login()
+        self.assertIn(b"Store overview", self.client.get("/").data)
+        for path in ("/products/", "/billing/", "/reports/", "/team/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
     def test_unauthenticated_user_is_redirected(self):
         response = self.client.get("/products/")
         self.assertEqual(response.status_code, 302)
@@ -383,7 +861,47 @@ class GreenLeafAppTests(unittest.TestCase):
         self.assertIn("/billing/", dashboard.location)
         self.assertEqual(self.client.get("/products/").status_code, 403)
         self.assertEqual(self.client.get("/reports/").status_code, 403)
+        self.assertEqual(self.client.get("/team/").status_code, 403)
         self.assertEqual(self.client.get("/billing/").status_code, 200)
+
+    def test_cashier_logins_remain_unlimited_when_admin_slots_are_full(self):
+        self.add_admin_account("admin-two")
+        for index in range(2):
+            self.register(
+                full_name=f"Extra Cashier {index}",
+                username=f"extra-cashier-{index}",
+                email=f"extra-cashier-{index}@example.com",
+            )
+
+        admin_clients = [self.app.test_client() for _ in range(2)]
+        self.login(client=admin_clients[0])
+        self.login("admin-two", "AdminPass123", client=admin_clients[1])
+
+        cashier_credentials = (
+            ("cashier", "cashier-pass"),
+            ("extra-cashier-0", "SecurePass123"),
+            ("extra-cashier-1", "SecurePass123"),
+        )
+        cashier_clients = [self.app.test_client() for _ in cashier_credentials]
+        for client, (username, password) in zip(
+            cashier_clients, cashier_credentials
+        ):
+            with self.subTest(username=username):
+                response = self.login(username, password, client=client)
+                self.assertEqual(response.status_code, 200)
+
+        with self.app.app_context():
+            self.assertEqual(
+                get_db().execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM user_sessions AS login_session
+                    JOIN users ON users.user_id = login_session.user_id
+                    WHERE users.role = 'admin'
+                    """
+                ).fetchone()[0],
+                2,
+            )
 
     def test_admin_can_create_product(self):
         self.login()

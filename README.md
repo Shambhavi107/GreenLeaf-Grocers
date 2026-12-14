@@ -8,7 +8,8 @@ Current premium dark-theme screenshots are saved in `docs/screenshots/`: [Dashbo
 
 ## What it includes
 
-- Public account registration creates cashier accounts only. Admins can manage team access, products, billing, and reports; cashiers can only bill.
+- Public registration has separate Admin and Cashier options, with no limit on registered accounts. At most two Admin login sessions can be active at once; inactive sessions expire after 30 minutes. Cashier logins are not subject to the Admin session limit.
+- Admins can delete accounts from Team Access. Accounts with sales history are deactivated so bills and reports remain intact; deleting the current account and the last active Admin is blocked.
 - Product search, stock/reorder tracking, archive/restore, and CSV import.
 - Multi-product bills with validated bill-level percentage discounts, stock checks, atomic stock deduction, and PDF receipts that can also be printed from the browser.
 - Date-filtered daily/monthly reports, top products, category sales share, low-stock and 15-day expiry reports, slow-moving candidates, chart switching, and CSV export.
@@ -49,12 +50,15 @@ Open `http://127.0.0.1:5000` in a browser and sign in with one of the accounts y
 
 **Preserve the existing database and accounts. Do not recreate existing accounts or run the sample-data generator against an existing project database.** Activate the existing virtual environment. If dependencies are missing or `requirements.txt` has changed, run `python -m pip install -r requirements.txt` before starting the application.
 
+Back up the database before applying the additive schema update. When ready, run:
+
 ```bash
 source .venv/bin/activate
+flask --app run.py init-db
 python run.py
 ```
 
-`flask --app run.py init-db` applies safe, additive account-profile migrations; it does not reset products, sales, or accounts. Run it only when initialization or that schema update is needed. Existing accounts keep their current credentials. Create only genuinely missing accounts; the CLI can bootstrap the first admin only when the users table is empty. Admins can create or promote admins from the admin-only **Team access** page.
+The migration adds the `is_active` account flag and empty `user_sessions` table, and removes obsolete triggers that limited the number of registered Admin accounts. It does not delete or rewrite users, products, sales, or bills. Existing browser logins must sign in again because older cookies are not registered server-side. This command was not run against the project database during this change. Admins can create unlimited accounts and promote active Cashiers from **Team access**.
 
 The built-in Flask server is for local development only and binds to `127.0.0.1`. Debug mode is off by default; `FLASK_DEBUG=1` is available only for local development. Do not expose `python run.py` or Flask's built-in server to the internet.
 
@@ -68,7 +72,7 @@ Configure request-rate limits for `/login` and `/register` at the trusted revers
 
 The sample generator refuses to run if products or sales already exist. It creates 60 products and 600 sales spread over the prior six months. Use `python -m scripts.seed_data --seed 42` to generate a repeatable alternative dataset in a fresh database.
 
-New users can select **Create an Account** on the login page. Registration requires a full name, unique username and email, and a password of 8–128 characters with at least one letter and one number. Self-registration always creates a cashier account; the form does not accept a role choice.
+New users can select **Register as Admin** or **Register as Cashier** on the login page. Registration requires a full name, unique username and email, and a password of 8–128 characters with at least one letter and one number. Admin accounts are unlimited; only active Admin login sessions are limited to two. Public cashier registration and login remain unlimited, and public cashier registration always assigns the cashier role.
 
 ## Tests
 
@@ -89,6 +93,7 @@ Each test creates its own temporary SQLite database; tests do not alter the loca
 ```mermaid
 erDiagram
     USERS ||--o{ SALES : records
+    USERS ||--o{ USER_SESSIONS : authenticates
     SALES ||--|{ SALE_ITEMS : contains
     PRODUCTS ||--o{ SALE_ITEMS : appears_in
     SUPPLIERS {
@@ -104,6 +109,13 @@ erDiagram
         string email UK
         string password_hash
         string role
+        boolean is_active
+    }
+    USER_SESSIONS {
+        string session_id PK
+        int user_id FK
+        int created_at
+        int expires_at
     }
     PRODUCTS {
         int product_id PK

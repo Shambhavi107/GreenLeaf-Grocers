@@ -16,21 +16,42 @@
   <div class="auth-panel">
     <div class="eyebrow">YOUR WORKSPACE</div>
     <h2>Welcome back</h2>
-    <p class="auth-subtitle">Sign in to continue to your store.</p>
+    <p class="auth-subtitle">Enter your credentials to continue to your store.</p>
     <form method="post" class="auth-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="mb-3">
         <label class="form-label" for="username">Username</label>
-        <input class="form-control form-control-lg" id="username" name="username" autocomplete="username" required autofocus>
+        <input class="form-control form-control-lg" id="username" name="username" autocomplete="username" placeholder="Your username" required autofocus>
       </div>
       <div class="mb-4">
         <label class="form-label" for="password">Password</label>
-        <input class="form-control form-control-lg" id="password" name="password" type="password" autocomplete="current-password" required>
+        <input class="form-control form-control-lg" id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
       </div>
       <button class="btn btn-primary btn-lg w-100" type="submit">Sign in <span aria-hidden="true">→</span></button>
     </form>
-    <div class="auth-divider"><span>NEW TO GREENLEAF?</span></div>
-    <a class="auth-secondary-link" href="{{ url_for('auth.register') }}">Create an Account <span aria-hidden="true">↗</span></a>
+    <div class="auth-divider"><span>NEW TO GREENLEAF? CHOOSE YOUR ACCESS</span></div>
+    <div class="role-selection" aria-label="Choose an account type">
+      <a class="role-selection-card" href="{{ url_for('auth.register_admin') }}">
+        <span class="role-card-icon role-card-admin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3 19 6v5c0 4.5-2.9 8.3-7 10-4.1-1.7-7-5.5-7-10V6l7-3Z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </span>
+        <span class="role-card-copy"><strong>Admin</strong><small>Manage your store</small></span>
+        <span class="role-card-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="role-selection-card" href="{{ url_for('auth.register') }}">
+        <span class="role-card-icon role-card-cashier" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="8" r="3.5"/>
+            <path d="M5 20v-1.5a7 7 0 0 1 14 0V20H5Z"/>
+          </svg>
+        </span>
+        <span class="role-card-copy"><strong>Cashier</strong><small>Bill and serve customers</small></span>
+        <span class="role-card-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
     <p class="auth-privacy-note">Your store data stays protected with secure account access.</p>
   </div>
 </section>

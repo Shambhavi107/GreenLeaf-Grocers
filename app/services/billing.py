@@ -34,6 +34,13 @@ def create_sale(db, user_id, product_ids, quantities, discount_percent):
 
     db.execute("BEGIN IMMEDIATE")
     with db:
+        active_user = db.execute(
+            "SELECT 1 FROM users WHERE user_id = ? AND is_active = 1",
+            (user_id,),
+        ).fetchone()
+        if active_user is None:
+            raise ValueError("Your account is no longer active.")
+
         for product_id, quantity in requested.items():
             product = db.execute(
                 """

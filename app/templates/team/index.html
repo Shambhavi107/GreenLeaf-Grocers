@@ -12,25 +12,36 @@
   <div class="col-xl-7">
     <section class="card app-card p-3 p-lg-4 h-100">
       <div class="section-heading">
-        <div><h2 class="h5 mb-1">Team members</h2><p class="small text-secondary mb-0">Admin accounts can manage inventory and reports.</p></div>
+        <div><h2 class="h5 mb-1">Team members</h2><p class="small text-secondary mb-0">Manage account access while keeping sales history intact.</p></div>
         <span class="count-pill">{{ users|length }} accounts</span>
       </div>
       <div class="table-responsive">
         <table class="table align-middle mb-0">
-          <thead><tr><th>Member</th><th>Email</th><th>Access</th><th class="text-end">Action</th></tr></thead>
+          <thead><tr><th>Member</th><th>Email</th><th>Access</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
           <tbody>
             {% for member in users %}
             <tr>
               <td><div class="member-name">{{ member['full_name'] or member['username'] }}</div><div class="small text-secondary">@{{ member['username'] }}</div></td>
               <td>{{ member['email'] or '—' }}</td>
               <td><span class="role-badge role-{{ member['role'] }}">{{ member['role']|title }}</span></td>
+              <td><span class="account-status {% if member['is_active'] %}is-active{% else %}is-inactive{% endif %}">{{ 'Active' if member['is_active'] else 'Deactivated' }}</span></td>
               <td class="text-end">
-                {% if member['role'] == 'cashier' %}
-                <form method="post" action="{{ url_for('users.promote', user_id=member['user_id']) }}" onsubmit="return confirm('Promote this cashier to admin?');">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button class="btn btn-sm btn-outline-primary" type="submit">Promote</button>
-                </form>
-                {% else %}<span class="small text-secondary">—</span>{% endif %}
+                <div class="team-actions">
+                  {% if member['user_id'] == g.user['user_id'] %}
+                  <span class="small text-secondary">Current account</span>
+                  {% else %}
+                    {% if member['role'] == 'cashier' and member['is_active'] %}
+                    <form method="post" action="{{ url_for('users.promote', user_id=member['user_id']) }}" onsubmit="return confirm('Promote this cashier to admin?');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="btn btn-sm btn-outline-primary" type="submit">Promote</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('users.delete', user_id=member['user_id']) }}" onsubmit="return confirm('Delete this account? Accounts with sales history will be deactivated so past bills and reports remain available.');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
               </td>
             </tr>
             {% endfor %}
@@ -43,7 +54,7 @@
     <section class="card app-card p-3 p-lg-4">
       <div class="eyebrow mb-2">ADD A TEAM MEMBER</div>
       <h2 class="h5 mb-1">Create an account</h2>
-      <p class="small text-secondary mb-4">Only admins can assign admin access.</p>
+      <p class="small text-secondary mb-4">Admins and cashiers can be added as your team grows.</p>
       <form method="post" action="{{ url_for('users.create') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="mb-3"><label class="form-label" for="full_name">Full name</label><input class="form-control" id="full_name" name="full_name" maxlength="120" required></div>

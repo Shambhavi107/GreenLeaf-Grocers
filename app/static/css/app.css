@@ -618,7 +618,21 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.78); }
   letter-spacing: -.05em;
 }
 .auth-subtitle { margin: 0 0 29px; color: #9aa79e; font-size: .88rem; }
-.auth-form .form-control { min-height: 47px; }
+.auth-form .form-label { margin-bottom: 8px; color: var(--text); font-size: .77rem; font-weight: 620; }
+.auth-form .form-control {
+  min-height: 50px;
+  border-color: var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.auth-form .form-control::placeholder { color: var(--muted-dim); }
+.auth-form .form-control:focus {
+  border-color: var(--emerald);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 0 0 .2rem #45c58a20;
+}
 .auth-form .btn-primary { min-height: 48px; }
 .auth-form .btn-primary span { float: right; font-size: 1.15rem; line-height: 1; }
 .auth-divider {
@@ -646,6 +660,41 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.78); }
 }
 .auth-secondary-link span { color: var(--champagne); }
 .auth-secondary-link:hover { border-color: #5da879; background: #45c58a0b; color: #f0f4f0; }
+.role-selection { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.role-selection-card {
+  display: grid;
+  min-height: 92px;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.role-selection-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--emerald-deep);
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.role-selection-card:focus-visible { outline: 2px solid var(--emerald); outline-offset: 3px; }
+.role-card-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 10px; }
+.role-card-icon svg { width: 22px; height: 22px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.role-card-admin { background: #c9ad7214; color: var(--champagne); }
+.role-card-cashier { background: #45c58a14; color: var(--emerald); }
+.role-card-copy { display: grid; gap: 4px; min-width: 0; }
+.role-card-copy strong { font-size: .83rem; font-weight: 650; }
+.role-card-copy small { color: var(--muted); font-size: .66rem; line-height: 1.35; }
+.role-card-arrow { align-self: start; color: var(--muted-dim); font-size: .9rem; }
+.team-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.account-status { color: var(--muted); font-size: .72rem; }
+.account-status::before { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--muted-dim); content: ""; vertical-align: 1px; }
+.account-status.is-active::before { background: var(--emerald); }
+.account-status.is-inactive { color: var(--muted-dim); }
 .auth-switch { margin: 20px 0 0; color: #a4b0a7; font-size: .79rem; text-align: center; }
 .auth-switch a { margin-left: 4px; font-weight: 650; }
 .auth-privacy-note { margin: 22px 0 0; color: #77847a; font-size: .68rem; text-align: center; }
@@ -720,6 +769,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.78); }
   .auth-panel h2 { font-size: 1.75rem; }
   .auth-subtitle { margin-bottom: 22px; }
   .auth-footer { font-size: .54rem; }
+}
+@media (max-width: 520px) {
+  .role-selection { grid-template-columns: 1fr; }
+  .role-selection-card { min-height: 78px; }
 }
 @media (max-width: 420px) {
   .brand-name { font-size: .9rem; }

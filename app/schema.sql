@@ -4,7 +4,16 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT NOT NULL UNIQUE,
     email TEXT,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'cashier'))
+    role TEXT NOT NULL CHECK (role IN ('admin', 'cashier')),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    session_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS products (
@@ -49,6 +58,10 @@ CREATE INDEX IF NOT EXISTS idx_products_active_name
     ON products (is_active, name);
 CREATE INDEX IF NOT EXISTS idx_sales_date
     ON sales (sale_date);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expiry
+    ON user_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user
+    ON user_sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_sale_items_sale
     ON sale_items (sale_id);
 CREATE INDEX IF NOT EXISTS idx_sale_items_product
